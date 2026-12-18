@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class Document(BaseModel):
     """A policy document loaded from data/."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     category: str | None = None
