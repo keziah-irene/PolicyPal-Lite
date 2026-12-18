@@ -1,0 +1,7 @@
+{
+  "id": "POL-ITS-002",
+  "title": "IT Security Policy",
+  "category": "IT",
+  "content": "Passwords must be at least 12 characters and changed every 90 days. Multi-factor authentication is mandatory for email, VPN and all cloud applications. Company laptops must have full-disk encryption enabled and lock automatically after 5 minutes of inactivity. Suspected phishing emails must be reported to the IT helpdesk immediately and not forwarded. Personal USB storage devices are not permitted on company machines.",
+  "last_updated": "2026-05-02"
+}

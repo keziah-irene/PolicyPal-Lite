@@ -1,0 +1,20 @@
+question,answer,category
+How many annual leave days do I get?,"Full-time employees get 20 days of paid annual leave per year.",Leave
+  Can I carry forward unused annual leave?  ,"Yes, up to 5 days can be carried forward to the next year.",  Leave
+When do I need a medical certificate?,"For sick leave longer than 2 consecutive days.",Leave
+How many casual leave days are allowed?,"Up to 6 days per year, with a maximum of 2 consecutive days.",Leave
+How far in advance must travel be approved?,"At least 7 days before departure.",Travel
+What is the hotel limit per night?,"   USD 150 in standard cities and USD 220 in high-cost cities.   ",Travel
+,,
+What is the daily meal allowance when travelling?,"USD 50 per day.",Travel
+How long do I have to submit travel expenses?,"Within 15 days of returning from the trip.",Travel
+How long must my password be?,"At least 12 characters.",IT
+Is multi-factor authentication required?,"Yes, MFA is mandatory for email, VPN and cloud apps.",IT
+What should I do with a phishing email?,"Report it to the IT helpdesk immediately and do not forward it.",  IT
+Can I use a personal USB drive?,"No, personal USB storage devices are not permitted.",IT
+How many days can I work from home?,"Up to 3 days per week with manager approval.",Workplace
+,,
+What are the core working hours?,"10:00 to 16:00 local time.",Workplace
+Is there a home office allowance?,"Yes, a one-time allowance of USD 300.",Workplace
+How many annual leave days do I get?,"Full-time employees get 20 days of paid annual leave per year.",Leave
+Is multi-factor authentication required?,"Yes, MFA is mandatory for email, VPN and cloud apps.",IT
