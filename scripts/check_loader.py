@@ -1,4 +1,4 @@
-"""Assertion-based checks for app/loader.py, app/search.py and app/models.py.
+"""Assertion-based checks for the loader, FAQ cleaner, config, models and search.
 
 Run from the project root:  python scripts/check_loader.py
 Exits 0 if every check passes, 1 otherwise.
@@ -16,7 +16,9 @@ from pydantic import ValidationError
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.loader import load_documents  # noqa: E402
+from app.config import load_settings  # noqa: E402
+from app.faq_cleaner import clean_faq, faq_to_documents, load_faq  # noqa: E402
+from app.loader import load_all_documents, load_documents  # noqa: E402
 from app.models import Answer, Document, Question  # noqa: E402
 from app.search import search  # noqa: E402
 
@@ -66,8 +68,9 @@ def check_broken_file_skipped() -> None:
     assert any("broken_policy.json" in m and "malformed JSON" in m for m in LOGS), LOGS
 
 
-def check_unsupported_file_skipped() -> None:
-    assert any("faq.csv" in m and "unsupported" in m for m in LOGS), LOGS
+def check_faq_csv_left_to_faq_cleaner() -> None:
+    assert any("faq.csv" in m and "FAQ cleaner" in m for m in LOGS), LOGS
+    assert not any("faq.csv" in m and "unsupported" in m for m in LOGS), LOGS
 
 
 def check_incomplete_file_skipped() -> None:
@@ -95,6 +98,7 @@ def check_edge_cases_skipped() -> None:
         (folder / "empty.txt").write_text("   ", encoding="utf-8")
         (folder / "list.json").write_text(json.dumps([1, 2]), encoding="utf-8")
         (folder / "binary.txt").write_bytes(b"\xff\xfe\x00bad")
+        (folder / "notes.md").write_text("# Notes", encoding="utf-8")
         (folder / "good.json").write_text(
             json.dumps({"id": "G1", "title": "Good", "content": "Text."}), encoding="utf-8"
         )
@@ -102,6 +106,7 @@ def check_edge_cases_skipped() -> None:
     assert [d.id for d in docs] == ["G1"], docs
     for name in ("empty.txt", "list.json", "binary.txt"):
         assert any(name in m for m in logs), f"no warning for {name}: {logs}"
+    assert any("notes.md" in m and "unsupported" in m for m in logs), logs
 
 
 def check_missing_folder_returns_empty() -> None:
@@ -129,6 +134,7 @@ INVALID_INPUTS: dict[type, list[dict[str, Any]]] = {
         {**VALID_DOC, "content": ""},  # empty content
         {**VALID_DOC, "id": None},  # id not a string
         {**VALID_DOC, "last_updated": "not-a-date"},  # bad date
+        {**VALID_DOC, "title": "   "},  # spaces-only title
     ],
     Question: [
         {"text": ""},  # empty
@@ -157,6 +163,70 @@ def check_models_accept_valid_input() -> None:
     assert Answer(answer="No matching policy found").sources == []
 
 
+# Config
+
+def check_config_reads_env_file() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        env = Path(tmp) / ".env"
+        env.write_text(
+            "# comment\nDATA_DIR=other\nREMOTE_URL=https://example.com/p.json\nREQUEST_TIMEOUT=2.5\n",
+            encoding="utf-8",
+        )
+        settings = load_settings(env)
+    assert settings.data_dir == ROOT / "other", settings.data_dir
+    assert settings.remote_url == "https://example.com/p.json"
+    assert settings.request_timeout == 2.5
+
+
+def check_config_defaults_without_env_file() -> None:
+    settings = load_settings(ROOT / "no_such.env")
+    assert settings.data_dir == ROOT / "data"
+    assert settings.request_timeout == 5.0
+
+
+def check_config_rejects_bad_timeout() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        env = Path(tmp) / ".env"
+        env.write_text("REQUEST_TIMEOUT=abc\n", encoding="utf-8")
+        try:
+            load_settings(env)
+        except ValidationError:
+            return
+    raise AssertionError("REQUEST_TIMEOUT=abc was accepted")
+
+
+# FAQ cleaner
+
+FAQ_RAW = load_faq(ROOT / "data" / "faq.csv")
+FAQ = clean_faq(FAQ_RAW)
+
+
+def check_faq_row_counts() -> None:
+    assert len(FAQ_RAW) == 19, len(FAQ_RAW)
+    assert len(FAQ) == 15, len(FAQ)
+
+
+def check_faq_no_blank_or_duplicate_rows() -> None:
+    assert not (FAQ["question"] == "").any() and not (FAQ["answer"] == "").any()
+    assert not FAQ.duplicated().any()
+
+
+def check_faq_no_extra_spaces() -> None:
+    for column in FAQ.columns:
+        assert (FAQ[column] == FAQ[column].str.strip()).all(), column
+
+
+def check_faq_entries_searchable() -> None:
+    everything = DOCS + faq_to_documents(FAQ)
+    results = search("Can I use a personal USB drive?", everything)
+    assert results and results[0].doc_id.startswith("FAQ-"), [r.doc_id for r in results]
+
+
+def check_load_all_documents_count() -> None:
+    docs = load_all_documents(ROOT / "data")
+    assert len(docs) == 4 + 15, len(docs)
+
+
 # Search
 
 def check_leave_question_finds_leave_policy() -> None:
@@ -165,7 +235,7 @@ def check_leave_question_finds_leave_policy() -> None:
 
 
 def check_hotel_question_finds_travel_policy() -> None:
-    results = search("hotel cap", DOCS)
+    results = search("What is the hotel cap per night?", DOCS)
     assert results and results[0].doc_id == "POL-TRV-001", [r.doc_id for r in results]
 
 

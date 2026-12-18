@@ -77,6 +77,20 @@ cp .env.example .env        # Windows: copy .env.example .env
 
 Edit `.env` if you need to change the data folder or remote settings. Never commit `.env`.
 
+| Setting | Default | Purpose |
+|---------|---------|---------|
+| `DATA_DIR` | `data` | Folder with the policy files and `faq.csv` (relative to the project root) |
+| `REMOTE_URL` | *(empty)* | URL to fetch remote policies from |
+| `REQUEST_TIMEOUT` | `5.0` | Timeout in seconds for remote requests |
+
+Environment variables override values in `.env`. Without a `.env` file the defaults are used.
+
+To see the cleaned FAQ (row counts before and after cleaning, then each entry):
+
+```bash
+python -m app.faq_cleaner
+```
+
 ## 4. Run the Checks
 
 ```bash
