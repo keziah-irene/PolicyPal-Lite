@@ -9,7 +9,7 @@ from app.models import Document
 
 STOP_WORDS: set[str] = {
     "a", "an", "and", "are", "can", "do", "does", "for", "how", "i", "in",
-    "is", "it", "many", "much", "my", "of", "on", "or", "the", "to", "what",
+    "is", "it", "many", "much", "my", "of", "on", "or", "per", "the", "to", "what",
     "when", "where", "who", "with",
 }
 TOP_N: int = 3
@@ -69,14 +69,14 @@ def search(question: str, documents: list[Document], top_n: int = TOP_N) -> list
 if __name__ == "__main__":
     import logging
 
-    from app.loader import load_documents
+    from app.loader import load_all_documents
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     log = logging.getLogger("search")
     query = " ".join(sys.argv[1:]) or "How many days of annual leave do I get?"
     log.info("Question: %s", query)
     log.info("Keywords: %s", sorted(keywords(query)))
-    found = search(query, load_documents())
+    found = search(query, load_all_documents())
     if not found:
         log.info("No matching policy found")
     for rank, result in enumerate(found, start=1):

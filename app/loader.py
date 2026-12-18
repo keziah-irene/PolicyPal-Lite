@@ -8,12 +8,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.config import get_settings
+from app.faq_cleaner import FAQ_FILE, load_faq_documents
 from app.models import Document
 
 logger = logging.getLogger(__name__)
-
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-
 
 class LoaderError(Exception):
     """Raised when a file is readable but its content is not a valid policy."""
@@ -46,6 +45,9 @@ LOADERS: dict[str, Callable[[Path], dict[str, Any]]] = {".txt": load_text, ".jso
 
 def load_file(path: Path) -> Document | None:
     """Load and validate one policy file. On failure, log the file name and reason and return None."""
+    if path.name == FAQ_FILE:
+        logger.info("Skipped %s here: loaded separately by the FAQ cleaner", path.name)
+        return None
     loader = LOADERS.get(path.suffix.lower())
     if loader is None:
         logger.info(
@@ -74,8 +76,9 @@ def load_file(path: Path) -> Document | None:
     return None
 
 
-def load_documents(folder: Path = DATA_DIR) -> list[Document]:
+def load_documents(folder: Path | None = None) -> list[Document]:
     """Load and validate every .txt and .json file in folder. Bad, invalid or unsupported files are skipped."""
+    folder = folder or get_settings().data_dir
     try:
         paths: list[Path] = sorted(p for p in folder.iterdir() if p.is_file())
     except FileNotFoundError:
@@ -83,6 +86,12 @@ def load_documents(folder: Path = DATA_DIR) -> list[Document]:
         return []
     documents: list[Document | None] = [load_file(path) for path in paths]
     return [doc for doc in documents if doc is not None]
+
+
+def load_all_documents(folder: Path | None = None) -> list[Document]:
+    """Load policy documents and cleaned FAQ entries together, so both are searchable."""
+    folder = folder or get_settings().data_dir
+    return load_documents(folder) + load_faq_documents(folder)
 
 
 if __name__ == "__main__":
