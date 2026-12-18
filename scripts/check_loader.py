@@ -1,4 +1,4 @@
-"""Assertion-based checks for app/loader.py and app/search.py.
+"""Assertion-based checks for app/loader.py, app/search.py and app/models.py.
 
 Run from the project root:  python scripts/check_loader.py
 Exits 0 if every check passes, 1 otherwise.
@@ -9,19 +9,18 @@ import logging
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.loader import load_documents  # noqa: E402
+from app.models import Answer, Document, Question  # noqa: E402
 from app.search import search  # noqa: E402
 
-VALID_SOURCES = {
-    "it_security_policy.json",
-    "leave_policy.txt",
-    "travel_policy.json",
-    "wfh_policy.json",
-}
+VALID_IDS = {"POL-ITS-002", "leave_policy", "POL-TRV-001", "POL-WFH-003"}
 
 
 class LogCapture(logging.Handler):
@@ -35,7 +34,7 @@ class LogCapture(logging.Handler):
         self.messages.append(record.getMessage())
 
 
-def load_with_logs(folder: Path) -> tuple[list[dict], list[str]]:
+def load_with_logs(folder: Path) -> tuple[list[Document], list[str]]:
     """Load documents from folder and return them with the log messages produced."""
     capture = LogCapture()
     logger = logging.getLogger("app.loader")
@@ -48,47 +47,44 @@ def load_with_logs(folder: Path) -> tuple[list[dict], list[str]]:
 
 
 DOCS, LOGS = load_with_logs(ROOT / "data")
-SOURCES = {doc["source"] for doc in DOCS}
+IDS = {doc.id for doc in DOCS}
 
 
 # Loader: real data/ folder
 
 def check_valid_files_loaded() -> None:
-    assert VALID_SOURCES <= SOURCES, f"missing: {VALID_SOURCES - SOURCES}"
+    assert VALID_IDS <= IDS, f"missing: {VALID_IDS - IDS}"
+    assert all(isinstance(doc, Document) for doc in DOCS)
 
 
 def check_loaded_file_count() -> None:
-    # 4 valid files + incomplete_policy.json (title not validated yet, see T-05)
-    assert len(DOCS) == 5, f"expected 5 documents, got {len(DOCS)}: {sorted(SOURCES)}"
+    assert len(DOCS) == 4, f"expected 4 documents, got {len(DOCS)}: {sorted(IDS)}"
 
 
 def check_broken_file_skipped() -> None:
-    assert "broken_policy.json" not in SOURCES
+    assert "POL-EXP-004" not in IDS
     assert any("broken_policy.json" in m and "malformed JSON" in m for m in LOGS), LOGS
 
 
 def check_unsupported_file_skipped() -> None:
-    assert "faq.csv" not in SOURCES
     assert any("faq.csv" in m and "unsupported" in m for m in LOGS), LOGS
 
 
-def check_incomplete_file_has_no_title() -> None:
-    incomplete = [d for d in DOCS if d["source"] == "incomplete_policy.json"]
-    assert len(incomplete) == 1, "incomplete_policy.json not loaded"
-    assert "title" not in incomplete[0], "incomplete_policy.json unexpectedly has a title"
+def check_incomplete_file_skipped() -> None:
+    assert "POL-COC-005" not in IDS
+    assert any("incomplete_policy.json" in m and "title" in m for m in LOGS), LOGS
 
 
 def check_documents_have_content() -> None:
     for doc in DOCS:
-        assert doc.get("id") and doc.get("content"), f"empty id/content in {doc['source']}"
+        assert doc.id and doc.title and doc.content, f"empty field in {doc.id}"
 
 
 def check_txt_document_shape() -> None:
-    leave = next((d for d in DOCS if d["source"] == "leave_policy.txt"), None)
+    leave = next((d for d in DOCS if d.id == "leave_policy"), None)
     assert leave is not None, "leave_policy.txt not loaded"
-    assert leave["id"] == "leave_policy"
-    assert leave["title"] == "Leave Policy"
-    assert "20 days" in leave["content"]
+    assert leave.title == "Leave Policy"
+    assert "20 days" in leave.content
 
 
 # Loader: edge cases in a temporary folder
@@ -99,9 +95,11 @@ def check_edge_cases_skipped() -> None:
         (folder / "empty.txt").write_text("   ", encoding="utf-8")
         (folder / "list.json").write_text(json.dumps([1, 2]), encoding="utf-8")
         (folder / "binary.txt").write_bytes(b"\xff\xfe\x00bad")
-        (folder / "good.json").write_text(json.dumps({"id": "G1", "title": "Good"}), encoding="utf-8")
+        (folder / "good.json").write_text(
+            json.dumps({"id": "G1", "title": "Good", "content": "Text."}), encoding="utf-8"
+        )
         docs, logs = load_with_logs(folder)
-    assert [d["source"] for d in docs] == ["good.json"], docs
+    assert [d.id for d in docs] == ["G1"], docs
     for name in ("empty.txt", "list.json", "binary.txt"):
         assert any(name in m for m in logs), f"no warning for {name}: {logs}"
 
@@ -112,21 +110,68 @@ def check_missing_folder_returns_empty() -> None:
     assert any("not found" in m for m in logs), logs
 
 
+# Models: each must reject invalid input
+
+def rejected(model: type, data: dict[str, Any]) -> bool:
+    """Return True if model raises ValidationError for data."""
+    try:
+        model(**data)
+    except ValidationError:
+        return True
+    return False
+
+
+VALID_DOC: dict[str, Any] = {"id": "D1", "title": "Test", "content": "Some text."}
+
+INVALID_INPUTS: dict[type, list[dict[str, Any]]] = {
+    Document: [
+        {k: v for k, v in VALID_DOC.items() if k != "title"},  # missing title
+        {**VALID_DOC, "content": ""},  # empty content
+        {**VALID_DOC, "id": None},  # id not a string
+        {**VALID_DOC, "last_updated": "not-a-date"},  # bad date
+    ],
+    Question: [
+        {"text": ""},  # empty
+        {"text": "   "},  # spaces only
+        {"text": "x" * 301},  # too long
+        {"text": 123},  # not a string
+    ],
+    Answer: [
+        {"sources": []},  # missing answer
+        {"answer": "x", "score": -1},  # negative score
+        {"answer": "x", "score": "high"},  # score not a number
+        {"answer": "x", "sources": "leave_policy"},  # sources not a list
+    ],
+}
+
+
+def check_models_reject_invalid_input() -> None:
+    for model, cases in INVALID_INPUTS.items():
+        accepted = [case for case in cases if not rejected(model, case)]
+        assert not accepted, f"{model.__name__} accepted: {accepted}"
+
+
+def check_models_accept_valid_input() -> None:
+    assert Document(**VALID_DOC).id == "D1"
+    assert Question(text="x" * 300).text == "x" * 300
+    assert Answer(answer="No matching policy found").sources == []
+
+
 # Search
 
 def check_leave_question_finds_leave_policy() -> None:
     results = search("How many days of annual leave do I get?", DOCS)
-    assert results and results[0]["id"] == "leave_policy", [r["id"] for r in results]
+    assert results and results[0].doc_id == "leave_policy", [r.doc_id for r in results]
 
 
 def check_hotel_question_finds_travel_policy() -> None:
     results = search("hotel cap", DOCS)
-    assert results and results[0]["source"] == "travel_policy.json", [r["id"] for r in results]
+    assert results and results[0].doc_id == "POL-TRV-001", [r.doc_id for r in results]
 
 
 def check_vpn_question_finds_it_or_wfh() -> None:
-    ids = {r["source"] for r in search("VPN", DOCS)}
-    assert {"it_security_policy.json", "wfh_policy.json"} <= ids, ids
+    ids = {r.doc_id for r in search("VPN", DOCS)}
+    assert {"POL-ITS-002", "POL-WFH-003"} <= ids, ids
 
 
 def check_never_more_than_three_results() -> None:
@@ -135,7 +180,7 @@ def check_never_more_than_three_results() -> None:
 
 
 def check_results_sorted_by_score() -> None:
-    scores = [r["score"] for r in search("leave days travel", DOCS)]
+    scores = [r.score for r in search("leave days travel", DOCS)]
     assert scores == sorted(scores, reverse=True), scores
 
 
