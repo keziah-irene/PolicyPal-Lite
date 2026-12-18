@@ -97,7 +97,7 @@ python -m app.faq_cleaner
 python scripts/check_loader.py
 ```
 
-The script uses assertions to check that the valid policies load, the broken and incomplete files are reported without crashing, and the FAQ is cleaned (no duplicates, blank rows or extra spaces).
+The script uses assertions to check that the valid policies load, the broken and incomplete files are reported without crashing, the FAQ is cleaned (no duplicates, blank rows or extra spaces), and the API routes return the expected responses.
 
 ## 5. Run the API
 
@@ -112,7 +112,15 @@ uvicorn app.main:app --reload
 
 > On Windows PowerShell, use `curl.exe` instead of `curl`, and replace the `\` line continuations with a backtick or put the command on one line.
 
-Health check:
+Policy files and `faq.csv` are loaded and validated once at startup; bad files are logged and skipped.
+
+| Method | Route | Request | Response |
+|--------|-------|---------|----------|
+| GET | `/health` | – | `Health`: `status`, `documents_loaded`, `faqs_loaded` |
+| GET | `/documents` | – | list of `DocumentSummary`: `id`, `title`, `category` |
+| POST | `/ask` | `Question`: `text` (1–300 chars) | `Answer`: `answer`, `sources`, `score` |
+
+Health check (returns `{"status": "ok", "documents_loaded": 4, "faqs_loaded": 15}`):
 
 ```bash
 curl http://127.0.0.1:8000/health
@@ -124,27 +132,15 @@ List loaded policy documents:
 curl http://127.0.0.1:8000/documents
 ```
 
-Get one document by id:
-
-```bash
-curl http://127.0.0.1:8000/documents/POL-TRV-001
-```
-
-Ask a question:
+Ask a question (searches policies and FAQs; returns up to 3 source ids, best first):
 
 ```bash
 curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
-  -d '{"question": "How many annual leave days do I get?"}'
+  -d '{"text": "How many annual leave days do I get?"}'
 ```
 
-List FAQs, optionally filtered by category:
-
-```bash
-curl "http://127.0.0.1:8000/faq?category=Leave"
-```
-
-> The endpoints above are the planned API. Keep this section in sync with `app/main.py` as it is built.
+With no keyword match, `/ask` returns `{"answer": "No matching policy found", "sources": [], "score": 0.0}`. An empty or over-300-character `text` returns `422`.
 
 ## 7. Data and Error Handling
 

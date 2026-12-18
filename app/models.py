@@ -17,6 +17,22 @@ class Document(BaseModel):
     last_updated: date | None = None
 
 
+class DocumentSummary(BaseModel):
+    """The public view of a policy document, as listed by GET /documents."""
+
+    id: str
+    title: str
+    category: str | None = None
+
+
+class Health(BaseModel):
+    """Service status returned by GET /health."""
+
+    status: str
+    documents_loaded: int = Field(ge=0)
+    faqs_loaded: int = Field(ge=0)
+
+
 class Question(BaseModel):
     """A question asked by an employee."""
 
