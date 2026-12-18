@@ -80,8 +80,9 @@ Edit `.env` if you need to change the data folder or remote settings. Never comm
 | Setting | Default | Purpose |
 |---------|---------|---------|
 | `DATA_DIR` | `data` | Folder with the policy files and `faq.csv` (relative to the project root) |
-| `REMOTE_URL` | *(empty)* | URL to fetch remote policies from |
+| `REMOTE_URL` | *(empty)* | URL to fetch remote JSON from (the example uses `https://jsonplaceholder.typicode.com/posts`) |
 | `REQUEST_TIMEOUT` | `5.0` | Timeout in seconds for remote requests |
+| `MAX_RETRIES` | `3` | Retries after the first attempt for network errors, timeouts and 5xx responses (0–10) |
 
 Environment variables override values in `.env`. Without a `.env` file the defaults are used.
 
@@ -91,13 +92,22 @@ To see the cleaned FAQ (row counts before and after cleaning, then each entry):
 python -m app.faq_cleaner
 ```
 
+To fetch JSON from `REMOTE_URL` (or a URL given as an argument):
+
+```bash
+python -m app.remote
+python -m app.remote https://no-such-host.invalid/posts   # fails after 4 attempts with a clear error, exit 1
+```
+
+Network errors, timeouts and 5xx responses are retried with a short back-off; a 4xx response or invalid JSON fails at once.
+
 ## 4. Run the Checks
 
 ```bash
 python scripts/check_loader.py
 ```
 
-The script uses assertions to check that the valid policies load, the broken and incomplete files are reported without crashing, and the FAQ is cleaned (no duplicates, blank rows or extra spaces).
+The script uses assertions to check that the valid policies load, the broken and incomplete files are reported without crashing, the FAQ is cleaned (no duplicates, blank rows or extra spaces), and the API routes return the expected responses.
 
 ## 5. Run the API
 
@@ -112,7 +122,15 @@ uvicorn app.main:app --reload
 
 > On Windows PowerShell, use `curl.exe` instead of `curl`, and replace the `\` line continuations with a backtick or put the command on one line.
 
-Health check:
+Policy files and `faq.csv` are loaded and validated once at startup; bad files are logged and skipped.
+
+| Method | Route | Request | Response |
+|--------|-------|---------|----------|
+| GET | `/health` | – | `Health`: `status`, `documents_loaded`, `faqs_loaded` |
+| GET | `/documents` | – | list of `DocumentSummary`: `id`, `title`, `category` |
+| POST | `/ask` | `Question`: `text` (1–300 chars) | `Answer`: `answer`, `sources`, `score` |
+
+Health check (returns `{"status": "ok", "documents_loaded": 4, "faqs_loaded": 15}`):
 
 ```bash
 curl http://127.0.0.1:8000/health
@@ -124,27 +142,15 @@ List loaded policy documents:
 curl http://127.0.0.1:8000/documents
 ```
 
-Get one document by id:
-
-```bash
-curl http://127.0.0.1:8000/documents/POL-TRV-001
-```
-
-Ask a question:
+Ask a question (searches policies and FAQs; returns up to 3 source ids, best first):
 
 ```bash
 curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
-  -d '{"question": "How many annual leave days do I get?"}'
+  -d '{"text": "How many annual leave days do I get?"}'
 ```
 
-List FAQs, optionally filtered by category:
-
-```bash
-curl "http://127.0.0.1:8000/faq?category=Leave"
-```
-
-> The endpoints above are the planned API. Keep this section in sync with `app/main.py` as it is built.
+With no keyword match, `/ask` returns `{"answer": "No matching policy found", "sources": [], "score": 0.0}`. An empty or over-300-character `text` returns `422`.
 
 ## 7. Data and Error Handling
 

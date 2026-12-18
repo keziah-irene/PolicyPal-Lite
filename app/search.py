@@ -5,8 +5,9 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 
-from app.models import Document
+from app.models import Answer, Document
 
+NO_MATCH_ANSWER: str = "No matching policy found"
 STOP_WORDS: set[str] = {
     "a", "an", "and", "are", "can", "do", "does", "for", "how", "i", "in",
     "is", "it", "many", "much", "my", "of", "on", "or", "per", "the", "to", "what",
@@ -64,6 +65,18 @@ def search(question: str, documents: list[Document], top_n: int = TOP_N) -> list
     matches = [result for result in results if result.score > 0]
     matches.sort(key=lambda result: (-result.score, result.doc_id))
     return matches[:top_n]
+
+
+def answer_question(question: str, documents: list[Document]) -> Answer:
+    """Answer with the best match's snippet, all matched ids as sources and the top score."""
+    results = search(question, documents)
+    if not results:
+        return Answer(answer=NO_MATCH_ANSWER)
+    return Answer(
+        answer=results[0].snippet,
+        sources=[result.doc_id for result in results],
+        score=results[0].score,
+    )
 
 
 if __name__ == "__main__":
