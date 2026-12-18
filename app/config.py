@@ -16,6 +16,7 @@ class Settings(BaseModel):
     data_dir: Path = PROJECT_ROOT / "data"
     remote_url: str = ""
     request_timeout: float = Field(default=5.0, gt=0)
+    max_retries: int = Field(default=3, ge=0, le=10)
 
 
 def read_env_file(path: Path) -> dict[str, str]:

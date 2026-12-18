@@ -80,8 +80,9 @@ Edit `.env` if you need to change the data folder or remote settings. Never comm
 | Setting | Default | Purpose |
 |---------|---------|---------|
 | `DATA_DIR` | `data` | Folder with the policy files and `faq.csv` (relative to the project root) |
-| `REMOTE_URL` | *(empty)* | URL to fetch remote policies from |
+| `REMOTE_URL` | *(empty)* | URL to fetch remote JSON from (the example uses `https://jsonplaceholder.typicode.com/posts`) |
 | `REQUEST_TIMEOUT` | `5.0` | Timeout in seconds for remote requests |
+| `MAX_RETRIES` | `3` | Retries after the first attempt for network errors, timeouts and 5xx responses (0–10) |
 
 Environment variables override values in `.env`. Without a `.env` file the defaults are used.
 
@@ -90,6 +91,15 @@ To see the cleaned FAQ (row counts before and after cleaning, then each entry):
 ```bash
 python -m app.faq_cleaner
 ```
+
+To fetch JSON from `REMOTE_URL` (or a URL given as an argument):
+
+```bash
+python -m app.remote
+python -m app.remote https://no-such-host.invalid/posts   # fails after 4 attempts with a clear error, exit 1
+```
+
+Network errors, timeouts and 5xx responses are retried with a short back-off; a 4xx response or invalid JSON fails at once.
 
 ## 4. Run the Checks
 

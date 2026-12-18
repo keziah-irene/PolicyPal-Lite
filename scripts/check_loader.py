@@ -21,6 +21,8 @@ from app.faq_cleaner import clean_faq, faq_to_documents, load_faq  # noqa: E402
 from app.loader import load_all_documents, load_documents  # noqa: E402
 from app.models import Answer, Document, Question  # noqa: E402
 from app.search import NO_MATCH_ANSWER, answer_question, search  # noqa: E402
+from app.remote import RemoteFetchError, fetch_json  # noqa: E402
+import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -294,6 +296,60 @@ def check_api_routes() -> None:
         for bad in ({"text": ""}, {"text": "x" * 301}, {}):
             response = client.post("/ask", json=bad)
             assert response.status_code == 422, (bad, response.status_code)
+
+
+# Remote fetch (httpx.MockTransport, so no network is used)
+
+def mock_transport(handler: Any) -> tuple[httpx.MockTransport, list[int]]:
+    """Wrap handler in a MockTransport that counts the calls it receives."""
+    calls: list[int] = []
+
+    def counted(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return handler(request)
+
+    return httpx.MockTransport(counted), calls
+
+
+def fetch_error(**kwargs: Any) -> str:
+    """Call fetch_json expecting RemoteFetchError; return its message."""
+    try:
+        fetch_json("https://example.com/p.json", timeout=1, backoff=0, **kwargs)
+    except RemoteFetchError as exc:
+        return str(exc)
+    raise AssertionError("fetch_json did not fail")
+
+
+def check_remote_returns_json() -> None:
+    transport, _ = mock_transport(lambda r: httpx.Response(200, json=[{"id": 1}]))
+    assert fetch_json("https://example.com/p.json", transport=transport) == [{"id": 1}]
+
+
+def check_remote_retries_then_fails_clearly() -> None:
+    transport, calls = mock_transport(lambda r: httpx.Response(503))
+    message = fetch_error(max_retries=3, transport=transport)
+    assert len(calls) == 4, len(calls)
+    assert "after 4 attempt(s)" in message and "503" in message, message
+
+
+def check_remote_retries_connect_errors() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    transport, calls = mock_transport(refuse)
+    message = fetch_error(max_retries=2, transport=transport)
+    assert len(calls) == 3 and "ConnectError" in message, (len(calls), message)
+
+
+def check_remote_does_not_retry_404() -> None:
+    transport, calls = mock_transport(lambda r: httpx.Response(404))
+    message = fetch_error(max_retries=3, transport=transport)
+    assert len(calls) == 1 and "HTTP 404" in message, (len(calls), message)
+
+
+def check_remote_rejects_invalid_json() -> None:
+    transport, _ = mock_transport(lambda r: httpx.Response(200, text="<html>"))
+    assert "not valid JSON" in fetch_error(transport=transport)
 
 
 def main() -> int:
